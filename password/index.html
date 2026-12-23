@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 这条规则禁止本页向任何地方发送数据：填的东西出不了浏览器 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>设置密码</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ground: #e9eef0; --paper: #fff; --ink: #17282e; --soft: #5b6d74;
+    --line: #c3ced2; --accent: #0f5c6e; --bad: #c0291f; --good: #1d7a45;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; min-height: 100dvh;
+    display: grid; place-items: center; padding: 24px 16px;
+    background: var(--ground); color: var(--ink);
+    font: 16px/1.6 "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  main {
+    width: 100%; max-width: 440px; padding: 40px 36px 36px;
+    background: var(--paper); border-radius: 6px; border-top: 4px solid var(--accent);
+  }
+  .step { margin: 0 0 4px; font-size: 14px; color: var(--soft); }
+  h1 { margin: 0 0 32px; font-size: 28px; line-height: 1.3; font-weight: 600; }
+  .field { margin: 0 0 20px; }
+  .label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 600; }
+  .box { position: relative; }
+  input {
+    width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--line);
+    border-radius: 4px; background: #fff; color: inherit; font: inherit;
+  }
+  #password { padding-right: 68px; }
+  #password.masked { -webkit-text-security: disc; }
+  .peek {
+    position: absolute; right: 4px; top: 4px; width: 58px; height: 40px;
+    border: 0; border-radius: 4px; background: none; color: var(--accent); font: inherit; font-size: 15px; cursor: pointer;
+  }
+  .note { margin: 8px 0 0; min-height: 48px; font-size: 15px; line-height: 24px; color: var(--soft); }
+  .bad .note { color: var(--bad); }
+  .good .note { color: var(--good); }
+  .bad input { border-color: var(--bad); }
+  .good input { border-color: var(--good); }
+  .submit {
+    width: 100%; height: 50px; border: 0; border-radius: 4px;
+    background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .submit:hover { background: #0b4a59; }
+  .submit[aria-disabled="true"] { background: #6f959e; cursor: progress; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #8fc3cf; outline-offset: 2px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .bad.shake { animation: shake .32s ease-out; }
+    @keyframes shake { 20% { transform: translateX(-6px); } 45% { transform: translateX(5px); } 70% { transform: translateX(-3px); } }
+  }
+  @media (max-width: 420px) { main { padding: 32px 22px 28px; } }
+</style>
+</head>
+<body>
+<main>
+  <p class="step">第 2 步，共 3 步</p>
+  <h1>设置密码</h1>
+  <form id="form" novalidate autocomplete="off">
+    <div class="field" id="nameField">
+      <label class="label" for="name">姓名</label>
+      <input type="text" id="name" maxlength="12" autocomplete="off" aria-describedby="nameNote">
+      <p class="note" id="nameNote" role="status"></p>
+    </div>
+    <div class="field" id="passwordField">
+      <label class="label" for="password">密码</label>
+      <div class="box">
+        <input type="text" id="password" class="masked" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="passwordNote">
+        <button class="peek" id="peek" type="button" aria-label="显示密码">显示</button>
+      </div>
+      <p class="note" id="passwordNote" role="status"></p>
+    </div>
+    <button class="submit" id="submit" type="submit">提交</button>
+  </form>
+</main>
+<script>
+  const HINT = '随便编一个，请不要使用您在别处的密码。';
+  const people = ['王建国', '李秀英', '张伟', '刘桂兰', '陈志强', '杨丽华', '赵铁柱', '周建军', '吴秀珍', '孙国庆', '黄淑芬', '徐大勇', '朱小明', '何翠花', '郭富贵', '罗美玲'];
+  const $ = id => document.getElementById(id);
+  const form = $('form'), nameInput = $('name'), pwInput = $('password'), button = $('submit');
+
+  let used = new Map(); // 密码 → 说明；同一个密码永远属于同一个人
+  let deck = [];
+  let nameTries = 0;    // 密码终于可用之后，姓名被拒的次数
+  let pwOk = false;
+  let busy = false;
+
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  function note(id, text, state = '') {
+    const f = $(id + 'Field');
+    $(id + 'Note').textContent = text;
+    f.className = 'field ' + state;
+    if (state === 'bad') { void f.offsetWidth; f.classList.add('shake'); }
+  }
+  function nextPerson() {
+    if (!deck.length) deck = people.filter(p => p !== nameInput.value.trim()).sort(() => Math.random() - .5);
+    return deck.pop();
+  }
+  function takenLine(n) {
+    if (n === 6) return `该密码已被用户 ${nameInput.value.trim()} 使用。不是您，是另一位。`;
+    const who = nextPerson();
+    if (n === 4) return `该密码已被用户 ${who} 使用，用了十一年了，请换一个。`;
+    if (n === 8) return `该密码已被用户 ${who} 使用。对方请您别再猜了。`;
+    return `该密码已被用户 ${who} 使用，请换一个。`;
+  }
+
+  note('password', HINT);
+  $('peek').addEventListener('click', () => {
+    const masked = pwInput.classList.toggle('masked');
+    $('peek').textContent = masked ? '显示' : '隐藏';
+    $('peek').setAttribute('aria-label', masked ? '显示密码' : '隐藏密码');
+  });
+  nameInput.addEventListener('input', () => { if (!busy) note('name', ''); });
+  pwInput.addEventListener('input', () => { if (!busy) { pwOk = false; note('password', HINT); } });
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (busy) return;
+    const pw = pwInput.value;
+    const noName = !nameInput.value.trim();
+    if (noName) note('name', '请填写姓名', 'bad');
+    if (!pw) note('password', '请设置密码', 'bad');
+    if (noName || !pw) { (noName ? nameInput : pwInput).focus(); return; }
+
+    busy = true;
+    nameInput.readOnly = pwInput.readOnly = true;
+    button.textContent = '正在检查…';
+    button.setAttribute('aria-disabled', 'true');
+    await wait(700);
+
+    if (pwOk) {
+      nameTries++;
+      if (nameTries < 3) {
+        note('name', '该姓名已被占用', 'bad');
+      } else {
+        // 姓名终于可以了，密码又没了
+        note('name', '姓名可用', 'good');
+        await wait(1100);
+        const line = `您改姓名的时候，密码被用户 ${nextPerson()} 用掉了。`;
+        used = new Map([[pw, line]]);
+        note('password', line, 'bad');
+        pwOk = false; nameTries = 0;
+      }
+    } else if (used.has(pw)) {
+      note('name', '');
+      note('password', used.get(pw).replace('已被', '仍被'), 'bad');
+    } else if (used.size >= 9) {
+      note('password', '密码可用', 'good');
+      note('name', '');
+      pwOk = true; nameTries = 0;
+      await wait(1300);
+      note('name', '该姓名已被占用', 'bad');
+    } else {
+      const line = takenLine(used.size + 1);
+      note('name', '');
+      used.set(pw, line);
+      note('password', line, 'bad');
+    }
+
+    busy = false;
+    nameInput.readOnly = pwInput.readOnly = false;
+    button.textContent = '提交';
+    button.removeAttribute('aria-disabled');
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>取消订阅</title>
+<style>
+  :root { color-scheme: light; --ink: #2b2730; --soft: #6c6573; --blue: #2747b8; --line: #cbc8d6; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; min-height: 100dvh; padding: clamp(32px, 14vh, 140px) 24px 40px;
+    background: #fff; color: var(--ink);
+    font: 17px/1.7 "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  main { max-width: 520px; margin: 0 auto; }
+  .from { margin: 0 0 40px; padding-bottom: 14px; border-bottom: 1px solid var(--line); font-size: 15px; color: var(--soft); }
+  h1 { margin: 0 0 12px; font-size: 32px; line-height: 1.35; font-weight: 700; text-wrap: balance; }
+  h1:focus { outline: none; }
+  #body { min-height: 60px; margin-bottom: 28px; }
+  #body p { margin: 0 0 12px; }
+  .choice { display: flex; align-items: center; gap: 12px; min-height: 46px; cursor: pointer; }
+  .choice input { width: 19px; height: 19px; margin: 0; accent-color: var(--blue); }
+  input[type="text"] { width: 100%; height: 50px; padding: 0 14px; border: 1px solid #918b9c; border-radius: 8px; font: inherit; color: inherit; background: #fff; }
+  .clock { font-size: 40px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .say { min-height: 29px; color: var(--soft); }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; }
+  button { min-height: 50px; padding: 8px 24px; border: 1px solid var(--blue); border-radius: 25px; background: #fff; color: var(--blue); font: inherit; font-weight: 600; cursor: pointer; }
+  button.main { background: var(--blue); color: #fff; }
+  button:hover { background: #e8ecfb; }
+  button.main:hover { background: #1b3490; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #f0a92e; outline-offset: 2px; }
+  @media (max-width: 420px) { h1 { font-size: 27px; } .row button { flex: 1 1 100%; } }
+</style>
+</head>
+<body>
+<main>
+  <p class="from">《生活小贴士》周刊，订阅管理</p>
+  <h1 id="title" tabindex="-1"></h1>
+  <div id="body"></div>
+  <div class="row" id="row"></div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  let timer = 0, first = true;
+
+  // 每一屏：标题、正文、按钮 [文字, 去哪, 是否主按钮]
+  function show(title, body, buttons) {
+    clearInterval(timer);
+    $('title').textContent = title;
+    $('body').innerHTML = body;
+    $('row').replaceChildren(...buttons.map(([text, go, main]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = text; b.className = main ? 'main' : '';
+      b.addEventListener('click', go);
+      return b;
+    }));
+    if (!first) $('title').focus({ preventScroll: true });
+    first = false;
+  }
+
+  const start = () => show('确认取消订阅？', '<p>取消后，您将不再收到我们的邮件。</p>',
+    [['确认取消', why, true], ['返回', stay]]);
+
+  const stay = () => show('我就知道您不会走。', '<p>已为您续订一年。</p>', [['取消订阅', why, true]]);
+
+  const why = () => show('是我哪里做得不好吗？', '<p>您可以直说。</p>',
+    [['再给一次机会', chance, true], ['我再想想', think]]);
+
+  const chance = () => show('谢谢您。', '<p>那就当什么都没发生过。</p><p>为表诚意，已为您加订月刊、日刊和凌晨三点刊。</p>',
+    [['全部取消', reason, true]]);
+
+  function think() {
+    show('好，我等您。', '<p class="clock" id="clock">00:00</p><p class="say" id="say" role="status">不急。</p>', [['想好了', reason, true]]);
+    const lines = { 6: '我就在这儿。', 12: '我去倒杯水。', 18: '回来了。您还在，真好。', 27: '其实我们也聊了挺久了。', 40: '您是不是把我忘在后台了？' };
+    const t0 = Date.now();
+    let shown = 0;
+    timer = setInterval(() => {
+      const s = Math.floor((Date.now() - t0) / 1000);
+      $('clock').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      for (const k in lines) if (+k <= s && +k > shown) { shown = +k; $('say').textContent = lines[k]; }
+    }, 250);
+  }
+
+  const reasons = [
+    ['邮件太多了', '明白了。', '那以后每封写长一点，少发几封。'],
+    ['内容没意思', '这话有点重。', '编辑看完以后出去走了走，到现在还没回来。'],
+    ['我从来没有订阅过', '您不记得了？', '没关系，我们记得就行。'],
+    ['有别的周刊了', '它对您好吗？', '算了，不用告诉我。'],
+  ];
+  function reason() {
+    show('可以告诉我原因吗？',
+      reasons.map((r, i) => `<label class="choice"><input type="radio" name="r" value="${i}">${r[0]}</label>`).join('') + '<p class="say" id="say" role="status"></p>',
+      [['提交', () => {
+        const c = document.querySelector('input[name="r"]:checked');
+        if (!c) { $('say').textContent = '不想说也没事，但是得选一个。'; return; }
+        const r = reasons[c.value];
+        show(r[1], `<p>${r[2]}</p>`, [['我还是要取消', type, true]]);
+      }, true]]);
+  }
+
+  function type() {
+    let tries = 0;
+    show('最后一步。', '<p><label for="vow">请输入“我不后悔”以确认取消。</label></p><input type="text" id="vow" autocomplete="off" maxlength="20"><p class="say" id="say" role="status"></p>',
+      [['确认', () => {
+        const v = $('vow').value.replace(/[\s“”"。.!！]/g, '');
+        if (v !== '我不后悔') { $('say').textContent = v ? '写的不是这句。您在犹豫。' : '写不出来就算了。'; return; }
+        if (++tries === 1) { $('vow').value = ''; $('say').textContent = '您打得太快了，请带着感情再输入一遍。'; $('vow').focus(); return; }
+        done();
+      }, true]]);
+    $('vow').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) $('row').firstChild.click(); });
+  }
+
+  const done = () => show('已取消订阅。', '<p>祝您一切都好。</p><p>从明天起，我们会每天给您发一封邮件，确认您仍然不想收到邮件。</p>',
+    [['取消接收确认邮件', start, true]]);
+
+  start();
+</script>
+</body>
+</html>
